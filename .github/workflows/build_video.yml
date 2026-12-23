@@ -20,7 +20,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install moviepy Pillow numpy mss pymupdf
+          pip install moviepy Pillow numpy mss pymupdf faster-whisper
 
       - name: Capture UI and Render MP4 Video
         env:
