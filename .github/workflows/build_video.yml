@@ -1,0 +1,36 @@
+name: Build Video Manual
+
+on:
+  workflow_dispatch:
+
+jobs:
+  render-video:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install moviepy Pillow numpy mss pymupdf
+
+      - name: Capture UI and Render MP4 Video
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        working-directory: video_build
+        run: |
+          python build_full_video.py
+
+      - name: Upload Video Artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: GenID_VOLS_SKS_Video_Manual
+          path: video_build/GenID_VOLS_SKS_Video_Manual.mp4
