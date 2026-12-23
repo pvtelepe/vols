@@ -25,6 +25,8 @@ jobs:
       - name: Capture UI and Render MP4 Video
         env:
           PYTHONPATH: ${{ github.workspace }}
+          PYTHONIOENCODING: utf-8
+          PYTHONUTF8: 1
         working-directory: video_build
         run: |
           python build_full_video.py
