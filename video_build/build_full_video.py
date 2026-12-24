@@ -8,7 +8,7 @@ import fitz
 import mss
 import numpy as np
 from PIL import Image, ImageDraw
-from moviepy import AudioFileClip, ImageClip, concatenate_videoclips
+from moviepy import AudioFileClip, ImageClip, concatenate_audioclips, concatenate_videoclips
 
 try:
     ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -19,7 +19,7 @@ except Exception:
         pass
 
 CAPTURE_W, CAPTURE_H = 1280, 720
-FPS = 4
+FPS = 2
 
 FRAME_CUES = [
     [
@@ -140,9 +140,12 @@ def analyze_audio_and_timings() -> list:
 
 
 def grab_exact_window(app, filename: str, focus_box=None):
+    app.attributes("-topmost", True)
+    app.lift()
+    app.focus_force()
     app.update_idletasks()
     app.update()
-    time.sleep(0.3)
+    time.sleep(0.35)
 
     x = max(0, app.winfo_rootx())
     y = max(0, app.winfo_rooty())
@@ -172,6 +175,7 @@ def grab_exact_window(app, filename: str, focus_box=None):
 
 
 def capture_explorer_frame(filename: str):
+    """Создаёт папку с _internal, cables_db.json и GenID_VOLS_SKS.exe, снимает её в Проводнике и закрывает окно."""
     dist_dir = os.path.abspath("GenID_VOLS_SKS_Release")
     internal_dir = os.path.join(dist_dir, "_internal")
     os.makedirs(internal_dir, exist_ok=True)
@@ -183,8 +187,8 @@ def capture_explorer_frame(filename: str):
     with open(os.path.join(internal_dir, "python311.dll"), "wb") as f:
         f.write(b"\x00" * 1024)
 
-    proc = subprocess.Popen(["explorer", dist_dir])
-    time.sleep(2.0)
+    subprocess.Popen(["explorer", dist_dir])
+    time.sleep(2.2)
 
     with mss.mss() as sct:
         mon = sct.monitors[1]
@@ -195,10 +199,12 @@ def capture_explorer_frame(filename: str):
     img.thumbnail((CAPTURE_W, CAPTURE_H), Image.Resampling.LANCZOS)
     bg.paste(img, ((CAPTURE_W - img.width) // 2, (CAPTURE_H - img.height) // 2))
     bg.save(filename, "PNG")
-    try:
-        proc.terminate()
-    except Exception:
-        pass
+
+    subprocess.run(
+        ["powershell", "-NoProfile", "-Command", "(New-Object -ComObject Shell.Application).Windows() | ForEach-Object { $_.Quit() }"],
+        capture_output=True
+    )
+    time.sleep(1.0)
 
 
 def create_dummy_attachments() -> list:
@@ -292,10 +298,15 @@ def capture_all_frames():
     from main import ExecutiveDocApp
     from sor_and_calc import generate_theoretical_otdr
 
+    # 1. Снимаем искусственную папку релиза (_internal, cables_db.json, GenID_VOLS_SKS.exe) и закрываем Проводник
     capture_explorer_frame("b1_1_explorer.png")
 
+    # 2. Запускаем окно программы на уже чистом экране
     app = ExecutiveDocApp()
     app.geometry("1240x700+0+0")
+    app.attributes("-topmost", True)
+    app.lift()
+    app.focus_force()
     app.update()
     time.sleep(0.8)
 
@@ -396,27 +407,33 @@ def main():
     capture_all_frames()
 
     if args.mode == "preview":
-        out_w, out_h = 640, 360
-        crf, a_br = "35", "48k"
-        out_file = "GenID_VOLS_SKS_Video_Preview_360p.mp4"
+        out_w, out_h = 426, 240
+        crf, a_br = "40", "32k"
+        out_file = "GenID_VOLS_SKS_Video_Preview_240p.mp4"
     else:
         out_w, out_h = 1280, 720
         crf, a_br = "32", "64k"
         out_file = "GenID_VOLS_SKS_Video_Manual_HD.mp4"
 
-    all_clips = []
+    audio_clips = []
+    video_clips = []
+
     for a_path, frame_durations in sync_plan:
-        audio = AudioFileClip(a_path)
-        sub_clips = []
+        aud = AudioFileClip(a_path)
+        exact_aud_dur = aud.duration
+        audio_clips.append(aud)
+
+        raw_sum = sum(d for _, d in frame_durations)
+        scale_t = exact_aud_dur / max(0.01, raw_sum)
+
         for f_path, dur in frame_durations:
-            clip = ImageClip(f_path).with_duration(dur)
+            clip = ImageClip(f_path).with_duration(dur * scale_t)
             if (out_w, out_h) != (CAPTURE_W, CAPTURE_H):
                 clip = clip.resized((out_w, out_h))
-            sub_clips.append(clip)
-        block_vid = concatenate_videoclips(sub_clips, method="compose").with_audio(audio)
-        all_clips.append(block_vid)
+            video_clips.append(clip)
 
-    final_vid = concatenate_videoclips(all_clips, method="compose")
+    full_audio = concatenate_audioclips(audio_clips)
+    final_vid = concatenate_videoclips(video_clips, method="compose").with_audio(full_audio)
     final_vid.write_videofile(
         out_file,
         fps=FPS,
