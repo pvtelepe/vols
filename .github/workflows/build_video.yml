@@ -2,9 +2,19 @@ name: Build Video Manual
 
 on:
   workflow_dispatch:
+    inputs:
+      quality:
+        description: 'Качество видео (preview — маленькое 360p, hd — чёткое 720p)'
+        required: true
+        default: 'preview'
+        type: choice
+        options:
+          - preview
+          - hd
 
 jobs:
   render-video:
+    name: Сборка видео (${{ github.event.inputs.quality || 'preview' }})
     runs-on: windows-latest
 
     steps:
@@ -22,17 +32,18 @@ jobs:
           pip install -r requirements.txt
           pip install moviepy Pillow numpy mss pymupdf faster-whisper
 
-      - name: Capture UI and Render MP4 Video
+      - name: Capture UI and Render MP4
         env:
           PYTHONPATH: ${{ github.workspace }}
           PYTHONIOENCODING: utf-8
           PYTHONUTF8: 1
+          VIDEO_MODE: ${{ github.event.inputs.quality || 'preview' }}
         working-directory: video_build
         run: |
-          python build_full_video.py
+          python build_full_video.py --mode %VIDEO_MODE%
 
       - name: Upload Video Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: GenID_VOLS_SKS_Video_Manual
-          path: video_build/GenID_VOLS_SKS_Video_Manual.mp4
+          name: GenID_VOLS_SKS_Video_${{ github.event.inputs.quality || 'preview' }}
+          path: video_build/*.mp4
