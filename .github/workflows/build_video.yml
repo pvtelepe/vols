@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       quality:
-        description: 'Качество видео (preview — маленькое 360p, hd — чёткое 720p)'
+        description: 'Качество видео (preview — маленькое 240p, hd — чёткое 720p)'
         required: true
         default: 'preview'
         type: choice
@@ -40,7 +40,7 @@ jobs:
           VIDEO_MODE: ${{ github.event.inputs.quality || 'preview' }}
         working-directory: video_build
         run: |
-          python build_full_video.py --mode %VIDEO_MODE%
+          python build_full_video.py --mode $env:VIDEO_MODE
 
       - name: Upload Video Artifact
         uses: actions/upload-artifact@v7
