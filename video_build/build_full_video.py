@@ -1,3 +1,4 @@
+import argparse
 import ctypes
 import glob
 import os
@@ -17,12 +18,10 @@ except Exception:
     except Exception:
         pass
 
-TARGET_W, TARGET_H = 1280, 720
-FPS = 4  # Низкий FPS для статичных скриншотов уменьшает размер видео в 4-5 раз и ускоряет рендер
+CAPTURE_W, CAPTURE_H = 1280, 720
+FPS = 4
 
-# Ключевые слова для точной привязки каждого кадра к моменту речи диктора
 FRAME_CUES = [
-    # Блок 1: Введение и главная панель
     [
         ("b1_2_full_app.png", ["добро пожаловать", "руководство", "приложение"]),
         ("b1_1_explorer.png", ["первый шаг", "установка", "скачайте", "архив", "папки", "интернал", "ярлык"]),
@@ -30,7 +29,6 @@ FRAME_CUES = [
         ("b1_4_top_auto.png", ["справа", "оранжевая", "автозаполнить"]),
         ("b1_5_bottom_btn.png", ["зеленая", "зелёная", "внизу", "собирает", "проводнике", "клавиши"]),
     ],
-    # Блок 2: Вкладки 1, 2 и 3 (ВОЛС)
     [
         ("b2_1_tab1_req.png", ["вкладка первая", "общие данные", "реквизиты", "подрядную", "адрес"]),
         ("b2_2_tab1_cable.png", ["параметры оптического", "анализатор", "марку", "волокон", "база кабелей"]),
@@ -38,7 +36,6 @@ FRAME_CUES = [
         ("b2_4_tab3_fibers.png", ["вкладка третья", "разварка", "раскрасит", "цветовой"]),
         ("b2_5_tab3_otdr.png", ["графиков измерений", "загрузить сор", "рефлектометра", "расчетные", "расчётные"]),
     ],
-    # Блок 3: Вкладки 4 и 5 (СКС и Стойка 19")
     [
         ("b3_1_tab4_ctrl.png", ["вкладка четвертая", "вкладка четвёртая", "медного кабеля", "категорий", "емкость", "ёмкость"]),
         ("b3_2_tab4_table.png", ["сгенерировать журнал", "пронумерует", "розетки", "флюк"]),
@@ -46,7 +43,6 @@ FRAME_CUES = [
         ("b3_4_tab5_rack.png", ["фасад телекоммуникационного", "конструктор", "картинки", "юнитах"]),
         ("b3_5_tab5_zoom.png", ["галочка проект", "эксель", "автокад", "визио", "загрузить фото", "скриншот"]),
     ],
-    # Блок 4: Вкладки 6 и 7, Сборка PDF
     [
         ("b4_1_tab6_empty.png", ["вкладка шестая", "схемы зданий", "графический редактор", "яндекс карты", "скриншот"]),
         ("b4_2_tab6_drawn.png", ["панели инструментов", "пунктир", "левой кнопкой", "условные знаки", "выноска"]),
@@ -58,7 +54,6 @@ FRAME_CUES = [
 
 
 def analyze_audio_and_timings() -> list:
-    """Распознаёт слова с таймкодами (word timestamps) для точного попадания кадров в речь."""
     all_mp3 = sorted(glob.glob("*.mp3"))[:4]
     if len(all_mp3) < 4:
         raise FileNotFoundError(f"Найдено меньше 4 mp3-файлов: {all_mp3}")
@@ -69,6 +64,7 @@ def analyze_audio_and_timings() -> list:
 
     ordered_blocks = [None, None, None, None]
     unassigned = []
+    strip_chars = '.,!?«»"\'-'
 
     for path in all_mp3:
         audio = AudioFileClip(path)
@@ -82,7 +78,7 @@ def analyze_audio_and_timings() -> list:
             full_text.append(seg.text.lower())
             if seg.words:
                 for w in seg.words:
-                    words_timeline.append((w.start, w.word.lower().strip(".,!?«»"'-")))
+                    words_timeline.append((w.start, w.word.lower().strip(strip_chars)))
             else:
                 words_timeline.append((seg.start, seg.text.lower()))
 
@@ -109,7 +105,6 @@ def analyze_audio_and_timings() -> list:
                 ordered_blocks[i] = rem
                 break
 
-    # Вычисляем точные временные интервалы для каждого кадра внутри каждого блока
     plan = []
     for b_idx, (path, total_dur, timeline) in enumerate(ordered_blocks):
         cues = FRAME_CUES[b_idx]
@@ -126,7 +121,6 @@ def analyze_audio_and_timings() -> list:
                     found_t = max(0.0, w_time - 0.3)
                     break
             if found_t is None or found_t >= total_dur - 1.0:
-                # Фоллбэк: равномерно делим оставшееся время
                 rem_steps = len(cues) - f_idx
                 found_t = last_t + (total_dur - last_t) / (rem_steps + 1)
             starts.append(found_t)
@@ -171,9 +165,9 @@ def grab_exact_window(app, filename: str, focus_box=None):
             int(ch * focus_box[3]),
         ))
 
-    bg = Image.new("RGB", (TARGET_W, TARGET_H), (28, 30, 34))
-    img.thumbnail((TARGET_W, TARGET_H), Image.Resampling.LANCZOS)
-    bg.paste(img, ((TARGET_W - img.width) // 2, (TARGET_H - img.height) // 2))
+    bg = Image.new("RGB", (CAPTURE_W, CAPTURE_H), (28, 30, 34))
+    img.thumbnail((CAPTURE_W, CAPTURE_H), Image.Resampling.LANCZOS)
+    bg.paste(img, ((CAPTURE_W - img.width) // 2, (CAPTURE_H - img.height) // 2))
     bg.save(filename, "PNG")
 
 
@@ -197,9 +191,9 @@ def capture_explorer_frame(filename: str):
         sct_img = sct.grab({"top": 0, "left": 0, "width": min(1280, mon["width"]), "height": min(720, mon["height"])})
         img = Image.frombytes("RGB", sct_img.size, sct_img.rgb)
 
-    bg = Image.new("RGB", (TARGET_W, TARGET_H), (28, 30, 34))
-    img.thumbnail((TARGET_W, TARGET_H), Image.Resampling.LANCZOS)
-    bg.paste(img, ((TARGET_W - img.width) // 2, (TARGET_H - img.height) // 2))
+    bg = Image.new("RGB", (CAPTURE_W, CAPTURE_H), (28, 30, 34))
+    img.thumbnail((CAPTURE_W, CAPTURE_H), Image.Resampling.LANCZOS)
+    bg.paste(img, ((CAPTURE_W - img.width) // 2, (CAPTURE_H - img.height) // 2))
     bg.save(filename, "PNG")
     try:
         proc.terminate()
@@ -283,13 +277,13 @@ def render_pdf_preview(app, out_png: str):
         pages_pil.append(Image.frombytes("RGB", [pix.width, pix.height], pix.samples))
     doc.close()
 
-    canvas = Image.new("RGB", (TARGET_W, TARGET_H), (35, 39, 46))
+    canvas = Image.new("RGB", (CAPTURE_W, CAPTURE_H), (35, 39, 46))
     gap = 30
     max_h = 660
     scaled = [p.resize((int(p.width * (max_h / p.height)), max_h), Image.Resampling.LANCZOS) for p in pages_pil]
-    cur_x = (TARGET_W - (sum(im.width for im in scaled) + gap)) // 2
+    cur_x = (CAPTURE_W - (sum(im.width for im in scaled) + gap)) // 2
     for im in scaled:
-        canvas.paste(im, (cur_x, (TARGET_H - max_h) // 2))
+        canvas.paste(im, (cur_x, (CAPTURE_H - max_h) // 2))
         cur_x += im.width + gap
     canvas.save(out_png, "PNG")
 
@@ -394,28 +388,45 @@ def capture_all_frames():
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mode", choices=["preview", "hd"], default="preview")
+    args = parser.parse_args()
+
     sync_plan = analyze_audio_and_timings()
     capture_all_frames()
+
+    if args.mode == "preview":
+        out_w, out_h = 640, 360
+        crf, a_br = "35", "48k"
+        out_file = "GenID_VOLS_SKS_Video_Preview_360p.mp4"
+    else:
+        out_w, out_h = 1280, 720
+        crf, a_br = "32", "64k"
+        out_file = "GenID_VOLS_SKS_Video_Manual_HD.mp4"
 
     all_clips = []
     for a_path, frame_durations in sync_plan:
         audio = AudioFileClip(a_path)
-        sub_clips = [ImageClip(f_path).with_duration(dur) for f_path, dur in frame_durations]
+        sub_clips = []
+        for f_path, dur in frame_durations:
+            clip = ImageClip(f_path).with_duration(dur)
+            if (out_w, out_h) != (CAPTURE_W, CAPTURE_H):
+                clip = clip.resized((out_w, out_h))
+            sub_clips.append(clip)
         block_vid = concatenate_videoclips(sub_clips, method="compose").with_audio(audio)
         all_clips.append(block_vid)
 
     final_vid = concatenate_videoclips(all_clips, method="compose")
-    # CRF 32 + 4 FPS: кристально чёткий текст интерфейса при весе всего ~5–8 МБ и сборке за 20 секунд!
     final_vid.write_videofile(
-        "GenID_VOLS_SKS_Video_Manual.mp4",
+        out_file,
         fps=FPS,
         codec="libx264",
         preset="veryfast",
-        ffmpeg_params=["-crf", "32", "-pix_fmt", "yuv420p"],
+        ffmpeg_params=["-crf", crf, "-pix_fmt", "yuv420p"],
         audio_codec="aac",
-        audio_bitrate="64k",
+        audio_bitrate=a_br,
     )
-    print("Готово! Сверхкомпактное видео с точной синхронизацией по словам сохранено.")
+    print(f"Готово! Файл {out_file} собран.")
 
 
 if __name__ == "__main__":
